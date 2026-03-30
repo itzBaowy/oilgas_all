@@ -1,0 +1,39 @@
+.heart-burst-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+.heart-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.heart-particule {
+  position: absolute;
+  user-select: none;
+  opacity: 0;
+  transform: translate(0, 0) scale(0);
+  animation: explode 2.0s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+}
+
+@keyframes explode {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    /* Bay đến tọa độ ngẫu nhiên và xoay ngẫu nhiên */
+    transform: translate(var(--dx), var(--dy)) scale(3.2) rotate(45deg);
+  }
+}

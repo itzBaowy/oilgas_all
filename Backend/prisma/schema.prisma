@@ -1,0 +1,489 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+type GeoCoordinate {
+  lat Float
+  lng Float
+}
+
+model User {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  email       String   @unique
+  password    String
+  fullName    String
+  phoneNumber String
+  roleId      String   @db.ObjectId
+  role        Role     @relation(fields: [roleId], references: [id])
+  avatarCloudId   String?  @default("public/images/default_avatar")
+  status      String   @default("ACTIVE")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  resetPasswordToken String?
+  resetPasswordExpires DateTime?
+  lastPasswordChangeAt DateTime? @default(now()) 
+  loginHistory         LoginHistory[]
+  chatRoomMembers      ChatRoomMember[]
+  chatRoomsOwned       ChatRoom[]      @relation("ChatRoomOwner")
+  sentChatRoomMessages ChatRoomMessage[] @relation("ChatRoomMessageSender")
+  chatMessages         ChatMessage[]
+  chatFeedbacks        ChatFeedback[]
+  chatMemories         ChatMemory[]
+  notifications        Notification[] @relation("RecipientNotifications")
+  createdNotifications Notification[] @relation("CreatorNotifications")
+  @@map("User")
+}
+
+model ChatRoom {
+  id            String            @id @default(auto()) @map("_id") @db.ObjectId
+  type          String            @default("DIRECT") // DIRECT | GROUP
+  name          String?
+  avatarCloudId String?
+  ownerId       String?           @db.ObjectId
+  owner         User?             @relation("ChatRoomOwner", fields: [ownerId], references: [id])
+  lastMessageAt DateTime?
+  isArchived    Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  members       ChatRoomMember[]
+  messages      ChatRoomMessage[]
+
+  @@index([type, updatedAt])
+  @@index([ownerId])
+  @@index([lastMessageAt])
+  @@map("ChatRoom")
+}
+
+model ChatRoomMember {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  roomId     String    @db.ObjectId
+  room       ChatRoom  @relation(fields: [roomId], references: [id])
+  userId     String    @db.ObjectId
+  user       User      @relation(fields: [userId], references: [id])
+  role       String    @default("MEMBER") // OWNER | MEMBER
+  joinedAt   DateTime  @default(now())
+  lastReadAt DateTime?
+  isMuted    Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([roomId, userId])
+  @@index([userId, updatedAt])
+  @@index([roomId, updatedAt])
+  @@map("ChatRoomMember")
+}
+
+model ChatRoomMessage {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  roomId      String    @db.ObjectId
+  room        ChatRoom  @relation(fields: [roomId], references: [id])
+  senderId    String    @db.ObjectId
+  sender      User      @relation("ChatRoomMessageSender", fields: [senderId], references: [id])
+  content     String
+  messageType String    @default("TEXT") // TEXT
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([roomId, createdAt])
+  @@index([senderId, createdAt])
+  @@map("ChatRoomMessage")
+}
+
+model ChatMessage {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  role      String   // user | assistant
+  content   String
+  model     String?
+  createdAt DateTime @default(now())
+  feedback  ChatFeedback?
+  sourceMemories ChatMemory[] @relation("MemorySourceMessage")
+
+  @@index([userId, createdAt])
+  @@map("ChatMessage")
+}
+
+model ChatFeedback {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String      @db.ObjectId
+  user           User        @relation(fields: [userId], references: [id])
+  chatMessageId  String      @unique @db.ObjectId
+  chatMessage    ChatMessage @relation(fields: [chatMessageId], references: [id])
+  isPositive     Boolean
+  reason         String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("ChatFeedback")
+}
+
+model ChatMemory {
+  id                       String      @id @default(auto()) @map("_id") @db.ObjectId
+  userId                   String      @db.ObjectId
+  user                     User        @relation(fields: [userId], references: [id])
+  scope                    String      @default("PERSONAL") // PERSONAL | SHARED
+  prompt                   String
+  promptHash               String
+  response                 String
+  toolNames                String[]
+  positiveCount            Int         @default(1)
+  reinforcementScore       Float       @default(1)
+  lastFeedbackAt           DateTime    @default(now())
+  isActive                 Boolean     @default(true)
+  sourceAssistantMessageId String?     @db.ObjectId
+  sourceAssistantMessage   ChatMessage? @relation("MemorySourceMessage", fields: [sourceAssistantMessageId], references: [id])
+  createdAt                DateTime    @default(now())
+  updatedAt                DateTime    @updatedAt
+
+  @@unique([userId, scope, promptHash])
+  @@unique([scope, promptHash])
+  @@index([userId, reinforcementScore])
+  @@index([scope, reinforcementScore])
+  @@index([userId, updatedAt])
+  @@map("ChatMemory")
+}
+
+model Role {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String   @unique
+  description String?
+  permissions String[]
+  users       User[]
+
+  @@map("Role")
+}
+
+model ApiLog {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  method      String   // GET, POST, PUT, DELETE
+  path        String   // /api/auth/login
+  statusCode  Int      // 200, 404, 500
+  userId      String?  @db.ObjectId // Nếu user đã đăng nhập
+  userEmail   String?  // Email của user
+  ipAddress   String?  // IP của client
+  userAgent   String?  // Browser/device info
+  requestBody String?  // JSON string của request body (không lưu password)
+  responseTime Int?    // Thời gian xử lý request (ms)
+  errorMessage String? // Error message nếu có
+  createdAt   DateTime @default(now())
+
+  @@map("ApiLog")
+}
+
+model AuditLog {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  action      String   
+  description String  
+  userId      String?  @db.ObjectId
+  userEmail   String?  
+  userName    String?  
+  roleName    String?  
+  entityType  String?  
+  entityId    String?  
+  entityName  String?  
+  oldValues   String?  
+  newValues   String?  
+  ipAddress   String?  
+  metadata    Json?   
+  createdAt   DateTime @default(now())
+
+  @@map("AuditLog")
+}
+
+model LoginHistory {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  
+  ip        String?
+  location  String?  // Ví dụ: "Houston, TX"
+  device    String?  // Ví dụ: "Chrome / Windows"
+  os        String?
+  browser   String?
+  
+  loginAt   DateTime @default(now())
+
+  @@map("LoginHistory")
+}
+
+model BlackListToken {
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  token     String
+  createdAt DateTime @default(now())
+
+  @@map("BlackListToken")
+}
+
+model LoginAttempt {
+  id               String   @id @default(auto()) @map("_id") @db.ObjectId
+  ipAddress        String   @unique
+  email            String?  // Email người dùng cố gắng đăng nhập (optional)
+  failedAttempts   Int      @default(0)
+  lockedUntil      DateTime?
+  lastAttemptAt    DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("LoginAttempt")
+}
+
+model Warehouse {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  warehouseId String?  @unique
+  name        String
+  location    String
+  capacity    Int
+  description String?
+  coordinate  GeoCoordinate?
+  status      String   @default("ACTIVE")
+  createdBy   String?  @db.ObjectId
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  inventories Inventory[]
+
+  // Oil Storage (Bể chứa dầu riêng cho kho)
+  oilCapacity      Float?   @default(50000)  // Sức chứa dầu tối đa (Lít)
+  currentOilVolume Float?   @default(0)      // Lượng dầu hiện tại (Lít)
+
+  @@unique([name, location])
+  @@map("Warehouse")
+}
+// Sequence model for custom ID generation
+model Sequence {
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  name      String  @unique // e.g., "equipment"
+  value     Int     @default(0)
+
+  @@map("Sequence")
+}
+
+model Equipment {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  equipmentId     String   @unique // Custom format: EQ-001, EQ-002, etc.
+  name            String   @unique
+  serialNumber    String   @unique
+  type            String
+  model           String   // Equipment model (e.g., HP-100, Series-X, etc.)
+  status          String   @default("Active") // Active, Inactive, Maintenance
+  location        String
+  manufacturer    String?
+  installDate     DateTime
+  description     String?
+  expiredDate     DateTime?
+  quantity        Int      @default(0) // Total quantity of this equipment (updated by receive/dispatch)
+  meshId          Int?     // 3D mesh identifier for visualization
+  isDeleted       Boolean  @default(false)
+  specifications  Json?    // Flexible technical specs
+  lastMaintenanceDate   DateTime?
+  nextMaintenanceDate   DateTime?
+  isAutoExtracting      Boolean  @default(false)
+  autoExtractStartedAt  DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relation to Instrument (Oil Rig) - Equipment belongs to an Instrument
+  instrumentId    String?  @db.ObjectId
+  instrument      Instrument? @relation(fields: [instrumentId], references: [id])
+  
+  inventories     Inventory[]
+  maintenanceHistory    MaintenanceHistory[]
+
+  @@map("Equipment")
+}
+model MaintenanceHistory {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  equipmentId   String      @db.ObjectId
+  equipment     Equipment   @relation(fields: [equipmentId], references: [id])
+  instrumentId  String?     @db.ObjectId
+  instrument    Instrument? @relation(fields: [instrumentId], references: [id])
+  date          DateTime
+  type          String      // Preventive, Corrective, Calibration, Inspection, Replacement
+  description   String
+  performedBy   String
+  status        String      // Completed, Pending, Scheduled, In Progress, Cancelled
+  cost          Float?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@map("MaintenanceHistory")
+}
+
+// Inventory Model - Tracks equipment quantity in warehouses
+model Inventory {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  inventoryId       String?  @unique // Custom format: INV-001, INV-002, etc.
+  warehouseId       String   @db.ObjectId
+  warehouse         Warehouse @relation(fields: [warehouseId], references: [id])
+  equipmentId       String   @db.ObjectId
+  equipment         Equipment @relation(fields: [equipmentId], references: [id])
+  quantity          Int      @default(0)
+  stockStatus       String   // IN_STOCK, LOW, OUT_OF_STOCK
+  lastUpdated       DateTime @updatedAt
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  inventoryLedgers  InventoryLedger[]
+
+  @@unique([warehouseId, equipmentId])
+  @@map("Inventory")
+}
+
+// Inventory Ledger Model - Tracks all inventory movements (receive/dispatch)
+model InventoryLedger {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  inventoryId     String    @db.ObjectId
+  inventory       Inventory @relation(fields: [inventoryId], references: [id])
+  movementType    String    // RECEIVE, DISPATCH
+  quantity        Int
+  supplierName    String?   // For RECEIVE
+  destination     String?   // For DISPATCH
+  receiverId      String?   // User who received/dispatched
+  notes           String?
+  dateReceived    DateTime? // For RECEIVE
+  dateDispatched  DateTime? // For DISPATCH
+  createdAt       DateTime  @default(now())
+
+  @@map("InventoryLedger")
+}
+
+// Notification Model - System notifications for users
+model Notification {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  recipientId String   @db.ObjectId
+  recipient   User     @relation("RecipientNotifications", fields: [recipientId], references: [id])
+  title       String
+  message     String
+  type        String   @default("INFO") // INFO, SUCCESS, WARNING, ERROR, SYSTEM
+  category    String?  // USER, ROLE, EQUIPMENT, WAREHOUSE, INVENTORY, MAINTENANCE, SYSTEM
+  relatedId   String?  // ID của entity liên quan (userId, equipmentId, etc.)
+  link        String?  // Deep link đến trang chi tiết
+  isRead      Boolean  @default(false)
+  readAt      DateTime?
+  createdBy   String?  @db.ObjectId
+  creator     User?    @relation("CreatorNotifications", fields: [createdBy], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@map("Notification")
+}
+
+model Incident {
+  id                  String    @id @default(auto()) @map("_id") @db.ObjectId
+  incidentId          String?   @unique  // INC-001, INC-002, ...
+  instrumentId        String
+  instrumentName      String
+  type                String    // PRESSURE_ANOMALY, TEMPERATURE_ANOMALY, LEAKAGE, EQUIPMENT_FAILURE, SENSOR_MALFUNCTION
+  severity            String    // WARNING, CRITICAL, FATAL
+  status              String    @default("OPEN") // OPEN, ACKNOWLEDGED, IN_PROGRESS, RESOLVED
+  description         String
+  currentReading      Float?
+  threshold           Float?
+  actionTaken         String?
+
+  createdById         String?   @db.ObjectId
+  createdByName       String?
+  acknowledgedAt      DateTime?
+  acknowledgedById    String?   @db.ObjectId
+  acknowledgedByName  String?
+  resolvedAt          DateTime?
+  resolvedById        String?   @db.ObjectId
+  resolvedByName      String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("Incidents")
+}
+
+model SystemConfig {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+  updatedBy   String?  @db.ObjectId
+
+  @@map("SystemConfig")
+}
+
+model Instrument {
+  id                  String       @id @default(auto()) @map("_id") @db.ObjectId
+  instrumentId        String       @unique
+  name                String
+  type                String
+  location            String
+  manufacturer        String?
+  model               String?
+  installDate         DateTime?
+  status              String       @default("Active")
+  description         String?
+  coordinate          GeoCoordinate?
+  decommissionReason  String?
+  decommissionedAt    DateTime?
+  isDeleted           Boolean      @default(false)
+  lastMaintenanceDate DateTime?
+  nextMaintenanceDate DateTime?
+  
+  // Oil Tank (Bể chứa dầu trên giàn)
+  tankCapacity       Float?       @default(10000)  // Sức chứa tối đa (Lít)
+  currentOilVolume   Float?       @default(0)      // Lượng dầu hiện tại (Lít)
+  oilType            String?                        // "Crude Oil - Brent", "Diesel Fuel"...
+
+  // Timestamps
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  assignedEngineers   InstrumentEngineer[]
+  maintenanceHistory  MaintenanceHistory[]
+  equipments          Equipment[]
+
+  @@map("Instrument")
+}
+
+model InstrumentEngineer {
+  id            String     @id @default(auto()) @map("_id") @db.ObjectId
+  instrumentId  String     @db.ObjectId
+  instrument    Instrument @relation(fields: [instrumentId], references: [id])
+  engineerId    String     @db.ObjectId  // Reference to User.id
+  engineerName  String     // Denormalized for performance
+  engineerEmail String     // Denormalized for performance
+  role          String     // "Primary" | "Support"
+  assignedAt    DateTime   @default(now())
+
+  @@unique([instrumentId, engineerId])  // Prevent duplicate assignments
+  @@map("InstrumentEngineer")
+}
+
+// Oil Transaction Model - Tracks all oil movements
+model OilTransaction {
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  transactionId     String    @unique            // OT-001, OT-002...
+  transactionType   String                       // EXTRACTION, INSTRUMENT_TO_WAREHOUSE, WAREHOUSE_TO_WAREHOUSE
+  fromType          String                       // INSTRUMENT, WAREHOUSE
+  fromId            String    @db.ObjectId
+  toType            String?                      // WAREHOUSE (null for EXTRACTION)
+  toId              String?   @db.ObjectId
+  oilType           String                       // "Crude Oil - Brent"...
+  quantity          Float                        // Số lượng (Lít)
+  transportMethod   String?                      // Pipeline, Tanker, Barge
+  status            String    @default("COMPLETED") // COMPLETED, CANCELLED
+  note              String?
+  createdBy         String    @db.ObjectId
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("OilTransaction")
+}
+
